@@ -1,0 +1,43 @@
+plugins { id 'com.android.application' }
+
+// The app is a thin wrapper: it opens this website full screen.
+def host = 'theyichudapp.goodshabbos.workers.dev'
+
+def keys = new Properties()
+def keysFile = rootProject.file('keystore.properties')
+if (keysFile.exists()) keysFile.withInputStream { keys.load(it) }
+
+android {
+  namespace 'com.theyichudapp'
+  compileSdk 36
+  defaultConfig {
+    applicationId 'com.theyichudapp' // can never change once it's on Google Play
+    minSdk 26
+    targetSdk 36
+    versionCode 1 // must go up by one with every upload
+    versionName '1.0.0'
+    manifestPlaceholders = [host: host]
+    resValue 'string', 'site', "https://${host}/"
+    resValue 'string', 'asset_statements', "[{\\\"relation\\\":[\\\"delegate_permission/common.handle_all_urls\\\"],\\\"target\\\":{\\\"namespace\\\":\\\"web\\\",\\\"site\\\":\\\"https://${host}\\\"}}]"
+  }
+  signingConfigs {
+    upload {
+      if (keysFile.exists()) {
+        storeFile rootProject.file(keys.storeFile)
+        storePassword keys.storePassword
+        keyAlias keys.keyAlias
+        keyPassword keys.keyPassword
+      }
+    }
+  }
+  buildTypes {
+    release {
+      signingConfig signingConfigs.upload
+      minifyEnabled true
+      shrinkResources true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    }
+  }
+}
+
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4' }

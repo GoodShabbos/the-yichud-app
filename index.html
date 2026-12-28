@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="description" content="See who needs a Shomer near you, or ask for one." />
+  <title>I need a Shomer</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://maps.googleapis.com" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="map" aria-label="Map of people who need a Shomer"></div>
+  <button id="sponsor-open">Sponsor</button>
+  <div id="notices">
+    <p id="demo" hidden>Test mode: dots are only visible in this browser</p>
+    <p id="offline" role="status" hidden>Can't reach the live map. Trying again…</p>
+    <p id="toast" role="status" hidden></p>
+  </div>
+  <p id="finding" role="status" hidden><i></i>Finding your location…</p>
+  <div id="bar">
+    <div id="live" hidden>
+      <p id="status"></p>
+      <button id="share-open">Share link</button>
+    </div>
+    <div id="row">
+      <button id="main" disabled>I need a Shomer</button>
+      <button id="locate" aria-label="Go to my location">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+      </button>
+    </div>
+  </div>
+  <dialog id="sheet" class="sheet" aria-labelledby="where-title">
+    <form id="where">
+      <h1 id="where-title" tabindex="-1" autofocus>Where are you?</h1>
+      <p>Everyone using this app will see what you enter here. <a href="/privacy.html" target="_blank">Privacy policy</a></p>
+      <label for="address">Address</label>
+      <input id="address" maxlength="200" autocomplete="street-address" enterkeyhint="next" />
+      <p class="hint" id="address-hint" role="status"></p>
+      <label for="notes">How to get in</label>
+      <textarea id="notes" rows="3" maxlength="300" placeholder="For example: side entrance, second floor, ring the top bell"></textarea>
+      <p class="hint" id="notes-hint" role="status"></p>
+      <input id="photo" type="file" accept="image/*" capture="environment" hidden />
+      <button type="button" class="outline" id="take-photo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5h3.5L9 5h6l1.5 2.5H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Take a photo</span></button>
+      <div id="photo-done" hidden>
+        <img id="photo-preview" alt="Your photo" />
+        <button type="button" class="plain" id="retake">Retake</button>
+        <button type="button" class="plain" id="remove-photo">Remove</button>
+      </div>
+      <p class="small">By continuing, you agree to the <a href="/rules.html" target="_blank">rules</a>.</p>
+      <button class="primary" id="continue">Continue</button>
+      <button type="button" class="plain" data-close>Cancel</button>
+    </form>
+    <div id="when" hidden>
+      <h1 id="when-title" tabindex="-1">When should we remove your position?</h1>
+      <p>Everyone using this app will see your exact location and what you entered.</p>
+      <div class="times">
+        <button data-minutes="15">15 minutes</button>
+        <button data-minutes="30">30 minutes</button>
+        <button data-minutes="60">1 hour</button>
+        <button data-minutes="120">2 hours</button>
+      </div>
+      <button class="manual" data-minutes="">I'll come back to remove it</button>
+      <p class="small">If you forget, we remove it after 12 hours.</p>
+      <div class="pair">
+        <button class="plain" id="back">Back</button>
+        <button class="plain" data-close>Cancel</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="camera" class="sheet" aria-labelledby="camera-title">
+    <h1 id="camera-title" tabindex="-1" autofocus>Show how to get in</h1>
+    <p id="camera-text" role="status"></p>
+    <video id="camera-view" playsinline muted hidden></video>
+    <button class="primary" id="camera-take" hidden>Take photo</button>
+    <button id="camera-choose" hidden>Choose a photo instead</button>
+    <button class="plain" data-close>Cancel</button>
+  </dialog>
+  <dialog id="details" class="sheet" aria-labelledby="details-title">
+    <h1 id="details-title" tabindex="-1" autofocus></h1>
+    <h2>Address</h2>
+    <p id="details-address"></p>
+    <h2>How to get in</h2>
+    <p id="details-notes"></p>
+    <div id="details-photo" hidden>
+      <h2>Photo</h2>
+      <p id="details-photo-text"></p>
+      <img id="details-image" alt="Photo showing how to get in" hidden />
+    </div>
+    <button data-close>Close</button>
+    <button class="plain" id="report-open">Report or hide</button>
+  </dialog>
+  <dialog id="sponsor" class="sheet" aria-labelledby="sponsor-title">
+    <h1 id="sponsor-title" tabindex="-1" autofocus>Sponsor this app</h1>
+    <p>Would you like to sponsor The Yichud App? Please email us:</p>
+    <p class="email"><a href="mailto:goodshabbos@protonmail.com?subject=Sponsoring%20The%20Yichud%20App">goodshabbos@protonmail.com</a></p>
+    <button data-close>Close</button>
+  </dialog>
+  <dialog id="report" class="sheet" aria-labelledby="report-title">
+    <h1 id="report-title" tabindex="-1" autofocus>What's wrong?</h1>
+    <p>You won't see this person's requests again. They won't be told.</p>
+    <div class="choices">
+      <button data-reason="fake">Report as fake or spam</button>
+      <button data-reason="offensive">Report as offensive</button>
+      <button data-reason="unsafe">Report as unsafe or harassing</button>
+      <button data-reason="">Hide without reporting</button>
+    </div>
+    <p id="report-hint" class="hint" role="status"></p>
+    <button class="plain" data-close>Cancel</button>
+  </dialog>
+  <dialog id="share" class="sheet" aria-labelledby="share-title">
+    <h1 id="share-title" tabindex="-1" autofocus>Your position is live</h1>
+    <p id="share-note" hidden></p>
+    <p>Send this link to people who can help. It opens your request on the map.</p>
+    <p id="share-link"></p>
+    <button class="primary" id="share-send">Send link</button>
+    <button id="share-copy">Copy link</button>
+    <button class="plain" data-close>Done</button>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

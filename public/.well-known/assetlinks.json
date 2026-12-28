@@ -1,0 +1,17 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.theyichudapp",
+      "sha256_cert_fingerprints": [
+        "53:76:52:F6:D2:23:9B:E1:A5:6B:CD:BF:69:36:13:80:3E:63:EB:41:39:CB:C9:CB:81:44:9E:1B:A8:1B:AF:2A",
+        "5E:09:07:42:38:23:F8:FD:37:DB:BD:42:3D:A0:B9:50:99:86:21:3D:50:AE:EE:87:06:9F:3E:39:CD:D4:A6:E1",
+        "89:8C:FC:7E:EE:C8:A5:D7:31:BB:E4:6F:91:DA:83:46:C5:CC:75:7D:53:EC:FF:11:92:80:7A:FE:14:C2:28:34",
+        "E0:55:19:F8:3D:35:D6:D0:0D:11:28:EC:D8:35:A5:C0:09:ED:53:88:58:5C:AF:4E:33:89:58:1C:A2:28:DE:40"
+      ]
+    }
+  }
+]

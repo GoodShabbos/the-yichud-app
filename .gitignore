@@ -1,0 +1,25 @@
+node_modules
+dist
+dist-demo
+.env
+.env.local
+.wrangler
+
+android/.gradle
+android/build
+android/app/build
+android/local.properties
+android/keystore.properties
+android/*.jks
+
+# Private or machine-specific: never commit
+.env.*
+!.env.example
+*.jks
+*.keystore
+keystore.properties
+.claude
+.mcp.json
+*.aab
+*.apk
+*.tmp
