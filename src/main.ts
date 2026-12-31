@@ -1,6 +1,11 @@
 import type { Backend, Dot, MapView, MyDot, Point } from './types';
 import { addressAt } from './address';
 import { photoSrc, shrinkPhoto } from './photo';
+// Keep startup modules in the entry bundle: a missing lazy chunk can receive the Worker SPA's HTML fallback instead of JavaScript.
+import { googleMap } from './map-google';
+import { osmMap } from './map-osm';
+import { supabaseBackend } from './backend-supabase';
+import { demoBackend } from './backend-demo';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const mainBtn = $<HTMLButtonElement>('main'), sheet = $<HTMLDialogElement>('sheet'), statusEl = $('status'), toastEl = $('toast');
@@ -41,48 +46,41 @@ function show(m: MapView) {
   draw();
   showFinding();
 }
-async function useFreeMap() {
+function useFreeMap() {
   const at = map?.view() ?? start;
   map?.destroy();
   map = undefined;
-  const { osmMap } = await import('./map-osm');
   // Google may have left its own error panel behind, so begin with a clean element.
   const fresh = $('map').cloneNode(false) as HTMLElement;
   $('map').replaceWith(fresh);
   show(osmMap(fresh, at.center, at.zoom));
 }
 async function startMap() {
-  try {
-    if (!mapsKeys.length) { await useFreeMap(); return; }
-    const { googleMap } = await import('./map-google');
-    const tryKey = async (index: number): Promise<void> => {
-      if (index >= mapsKeys.length) { await useFreeMap(); return; }
-      let failed = false;
-      let displayed = false;
-      let candidate: MapView | undefined;
-      const fail = () => {
-        if (failed) return;
-        failed = true;
-        if (candidate && displayed && map === candidate) {
-          map = undefined;
-          candidate.destroy();
-          void tryKey(index + 1);
-        }
-      };
-      try {
-        candidate = await googleMap($('map'), mapsKeys[index], start.center, start.zoom, fail);
-        if (failed) { candidate.destroy(); await tryKey(index + 1); return; }
-        show(candidate);
-        displayed = true;
-      } catch {
-        await tryKey(index + 1);
+  if (!mapsKeys.length) { useFreeMap(); return; }
+  const tryKey = async (index: number): Promise<void> => {
+    if (index >= mapsKeys.length) { useFreeMap(); return; }
+    let failed = false;
+    let displayed = false;
+    let candidate: MapView | undefined;
+    const fail = () => {
+      if (failed) return;
+      failed = true;
+      if (candidate && displayed && map === candidate) {
+        map = undefined;
+        candidate.destroy();
+        void tryKey(index + 1);
       }
     };
-    await tryKey(0);
-  } catch {
-    // If the Google map module itself fails to load, still provide the free map.
-    await useFreeMap();
-  }
+    try {
+      candidate = await googleMap($('map'), mapsKeys[index], start.center, start.zoom, fail);
+      if (failed) { candidate.destroy(); await tryKey(index + 1); return; }
+      show(candidate);
+      displayed = true;
+    } catch {
+      await tryKey(index + 1);
+    }
+  };
+  await tryKey(0);
 }
 
 // ---------- location ----------
@@ -419,8 +417,8 @@ $('locate').onclick = async () => {
 };
 
 async function startBackend() {
-  if (dbUrl && dbKey) backend = (await import('./backend-supabase')).supabaseBackend(dbUrl, dbKey);
-  else { backend = (await import('./backend-demo')).demoBackend(); $('demo').hidden = false; }
+  if (dbUrl && dbKey) backend = supabaseBackend(dbUrl, dbKey);
+  else { backend = demoBackend(); $('demo').hidden = false; }
   render();
   const loaded = new Promise<void>((done) =>
     backend!.subscribe((d) => { dots = d; draw(); done(); }, (ok) => ($('offline').hidden = ok)));
