@@ -54,16 +54,30 @@ async function useFreeMap() {
 async function startMap() {
   if (!mapsKeys.length) return useFreeMap();
   const { googleMap } = await import('./map-google');
-  for (const key of mapsKeys) {
+  const tryKey = async (index: number): Promise<void> => {
+    if (index >= mapsKeys.length) { await useFreeMap(); return; }
     let failed = false;
-    const fail = () => { failed = true; };
+    let displayed = false;
+    let candidate: MapView | undefined;
+    const fail = () => {
+      if (failed) return;
+      failed = true;
+      if (candidate && displayed && map === candidate) {
+        map = undefined;
+        candidate.destroy();
+        void tryKey(index + 1);
+      }
+    };
     try {
-      const m = await googleMap($('map'), key, start.center, start.zoom, fail);
-      if (!failed) { show(m); return; }
-      m.destroy();
-    } catch { /* try the next configured key */ }
-  }
-  await useFreeMap();
+      candidate = await googleMap($('map'), mapsKeys[index], start.center, start.zoom, fail);
+      if (failed) { candidate.destroy(); await tryKey(index + 1); return; }
+      show(candidate);
+      displayed = true;
+    } catch {
+      await tryKey(index + 1);
+    }
+  };
+  await tryKey(0);
 }
 
 // ---------- location ----------
