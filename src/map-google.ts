@@ -10,41 +10,61 @@ export async function googleMap(el: HTMLElement, key: string, center: Point, zoo
   const originalError = console.error;
   let script: HTMLScriptElement | undefined;
   let timeout = 0;
-  let settled = false;
+  let loaded = false;
+  let failed = false;
+  let cleaned = false;
+  let rejectLoad: ((reason: Error) => void) | undefined;
+
   const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
     clearTimeout(timeout);
     console.error = originalError;
     window.gm_authFailure = previousAuthFailure;
     window.__mapReady = previousMapReady;
     script?.remove();
   };
+  const fail = (reason: string) => {
+    if (failed) return;
+    failed = true;
+    onFail();
+    cleanup();
+    if (!loaded) rejectLoad?.(new Error(reason));
+  };
 
   await new Promise<void>((resolve, reject) => {
-    const fail = (reason: string) => {
-      if (settled) return;
-      settled = true;
-      onFail();
-      cleanup();
-      reject(new Error(reason));
-    };
+    rejectLoad = reject;
     script = document.createElement('script');
     window.gm_authFailure = () => fail('Google Maps rejected this API key');
     window.__mapReady = () => {
-      if (settled) return;
-      settled = true;
+      if (loaded || failed) return;
+      loaded = true;
       clearTimeout(timeout);
       resolve();
     };
     console.error = (...args: unknown[]) => {
       originalError(...args);
-      if (/Google Maps.*(MapError|UrlAuthenticationCommonError)/s.test(String(args[0]))) fail('Google Maps rejected this API key');
+      const message = args.map(String).join(' ');
+      if (/Google Maps.*(?:MapError|UrlAuthenticationCommonError)/i.test(message)) {
+        fail('Google Maps rejected this API key');
+      }
     };
     script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__mapReady`;
     script.onerror = () => fail('Google Maps did not load');
     timeout = window.setTimeout(() => fail('Google Maps took too long'), 10_000);
     document.head.append(script);
   });
-  const { Map: GMap, OverlayView } = (await google.maps.importLibrary('maps')) as google.maps.MapsLibrary;
+
+  let GMap: google.maps.MapsLibrary['Map'];
+  let OverlayView: google.maps.MapsLibrary['OverlayView'];
+  try {
+    ({ Map: GMap, OverlayView } = (await google.maps.importLibrary('maps')) as google.maps.MapsLibrary);
+  } catch (error) {
+    fail('Google Maps library could not be initialised');
+    throw error;
+  }
+  if (failed) throw new Error('Google Maps rejected this API key');
+
   const map = new GMap(el, { center, zoom, disableDefaultUI: true, clickableIcons: false, gestureHandling: 'greedy' });
 
   class Marker extends OverlayView {
