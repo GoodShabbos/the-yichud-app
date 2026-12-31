@@ -20,7 +20,7 @@ Need a Shomer? Open the app, tap one button, and a pulsing red dot shows everyon
 
 | 4. Send your link | 5. Your dot is live | 6. What a helper sees |
 |:---:|:---:|:---:|
-| <img src="docs/screenshots/share.jpg" alt="Your position is live, with a link to copy" width="240"> | <img src="docs/screenshots/live.jpg" alt="Map with a live dot, a countdown and a Remove my position button" width="240"> | <img src="docs/screenshots/details.jpg" alt="Someone needs a Shomer, with the address, how to get in, and Report or hide" width="240"> |
+| <img src="docs/share.jpg" alt="Your position is live, with a link to copy" width="240"> | <img src="docs/live.jpg" alt="Map with a live dot, a countdown and a Remove my position button" width="240"> | <img src="docs/details.jpg" alt="Someone needs a Shomer, with the address, how to get in, and Report or hide" width="240"> |
 
 Screenshots 1 to 3 show Google Maps. Screenshots 4 to 6 show the free backup map and use made-up details.
 
