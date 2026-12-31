@@ -6,7 +6,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const mainBtn = $<HTMLButtonElement>('main'), sheet = $<HTMLDialogElement>('sheet'), statusEl = $('status'), toastEl = $('toast');
 const { VITE_GOOGLE_MAPS_KEYS, VITE_GOOGLE_MAPS_KEY, VITE_SUPABASE_URL: dbUrl, VITE_SUPABASE_PUBLISHABLE_KEY: dbKey } = import.meta.env;
 // Keep the legacy single-key setting working, while allowing a comma/newline-separated key pool.
-const mapsKeys = [...new Set([...(VITE_GOOGLE_MAPS_KEYS ?? '').split(/[\\s,]+/), VITE_GOOGLE_MAPS_KEY ?? ''].map((key) => key.trim()).filter(Boolean))];
+const mapsKeys = [...new Set([...(VITE_GOOGLE_MAPS_KEYS ?? '').split(/[\s,]+/), VITE_GOOGLE_MAPS_KEY ?? ''].map((key) => key.trim()).filter(Boolean))];
 
 let map: MapView | undefined;
 let dots: Dot[] = [];
@@ -52,32 +52,37 @@ async function useFreeMap() {
   show(osmMap(fresh, at.center, at.zoom));
 }
 async function startMap() {
-  if (!mapsKeys.length) return useFreeMap();
-  const { googleMap } = await import('./map-google');
-  const tryKey = async (index: number): Promise<void> => {
-    if (index >= mapsKeys.length) { await useFreeMap(); return; }
-    let failed = false;
-    let displayed = false;
-    let candidate: MapView | undefined;
-    const fail = () => {
-      if (failed) return;
-      failed = true;
-      if (candidate && displayed && map === candidate) {
-        map = undefined;
-        candidate.destroy();
-        void tryKey(index + 1);
+  try {
+    if (!mapsKeys.length) { await useFreeMap(); return; }
+    const { googleMap } = await import('./map-google');
+    const tryKey = async (index: number): Promise<void> => {
+      if (index >= mapsKeys.length) { await useFreeMap(); return; }
+      let failed = false;
+      let displayed = false;
+      let candidate: MapView | undefined;
+      const fail = () => {
+        if (failed) return;
+        failed = true;
+        if (candidate && displayed && map === candidate) {
+          map = undefined;
+          candidate.destroy();
+          void tryKey(index + 1);
+        }
+      };
+      try {
+        candidate = await googleMap($('map'), mapsKeys[index], start.center, start.zoom, fail);
+        if (failed) { candidate.destroy(); await tryKey(index + 1); return; }
+        show(candidate);
+        displayed = true;
+      } catch {
+        await tryKey(index + 1);
       }
     };
-    try {
-      candidate = await googleMap($('map'), mapsKeys[index], start.center, start.zoom, fail);
-      if (failed) { candidate.destroy(); await tryKey(index + 1); return; }
-      show(candidate);
-      displayed = true;
-    } catch {
-      await tryKey(index + 1);
-    }
-  };
-  await tryKey(0);
+    await tryKey(0);
+  } catch {
+    // If the Google map module itself fails to load, still provide the free map.
+    await useFreeMap();
+  }
 }
 
 // ---------- location ----------
