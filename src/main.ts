@@ -1,6 +1,7 @@
 import type { Backend, Dot, MapView, MyDot, Point } from './types';
 import { addressAt } from './address';
 import { photoSrc, shrinkPhoto } from './photo';
+// Keep startup modules in the entry bundle: a missing lazy chunk can receive the Worker SPA's HTML fallback instead of JavaScript.
 import { googleMap } from './map-google';
 import { osmMap } from './map-osm';
 import { supabaseBackend } from './backend-supabase';
