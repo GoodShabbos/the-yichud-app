@@ -5,21 +5,44 @@ declare global { interface Window { gm_authFailure?: () => void; __mapReady?: ()
 
 /** Rejects if the map can't start; calls onFail if Google refuses it later (bad key, daily limit reached). */
 export async function googleMap(el: HTMLElement, key: string, center: Point, zoom: number, onFail: () => void): Promise<MapView> {
-  window.gm_authFailure = onFail;
-  // Google only reports some failures, such as the daily limit, in the console.
-  const original = console.error;
-  console.error = (...args: unknown[]) => {
-    original(...args);
-    if (/Google Maps.*(MapError|UrlAuthenticationCommonError)/s.test(String(args[0]))) onFail();
+  const previousAuthFailure = window.gm_authFailure;
+  const previousMapReady = window.__mapReady;
+  const originalError = console.error;
+  let script: HTMLScriptElement | undefined;
+  let timeout = 0;
+  let settled = false;
+  const cleanup = () => {
+    clearTimeout(timeout);
+    console.error = originalError;
+    window.gm_authFailure = previousAuthFailure;
+    window.__mapReady = previousMapReady;
+    script?.remove();
   };
 
   await new Promise<void>((resolve, reject) => {
-    const s = document.createElement('script');
-    window.__mapReady = resolve;
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__mapReady`;
-    s.onerror = () => reject(new Error('Google Maps did not load'));
-    setTimeout(() => reject(new Error('Google Maps took too long')), 10_000);
-    document.head.append(s);
+    const fail = (reason: string) => {
+      if (settled) return;
+      settled = true;
+      onFail();
+      cleanup();
+      reject(new Error(reason));
+    };
+    script = document.createElement('script');
+    window.gm_authFailure = () => fail('Google Maps rejected this API key');
+    window.__mapReady = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve();
+    };
+    console.error = (...args: unknown[]) => {
+      originalError(...args);
+      if (/Google Maps.*(MapError|UrlAuthenticationCommonError)/s.test(String(args[0]))) fail('Google Maps rejected this API key');
+    };
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__mapReady`;
+    script.onerror = () => fail('Google Maps did not load');
+    timeout = window.setTimeout(() => fail('Google Maps took too long'), 10_000);
+    document.head.append(script);
   });
   const { Map: GMap, OverlayView } = (await google.maps.importLibrary('maps')) as google.maps.MapsLibrary;
   const map = new GMap(el, { center, zoom, disableDefaultUI: true, clickableIcons: false, gestureHandling: 'greedy' });
@@ -72,6 +95,6 @@ export async function googleMap(el: HTMLElement, key: string, center: Point, zoo
     },
     // A map Google has refused may have no position yet.
     view: () => ({ center: map.getCenter()?.toJSON() ?? center, zoom: map.getZoom() ?? zoom }),
-    destroy() { stopZoom(); console.error = original; el.replaceChildren(); el.removeAttribute('style'); },
+    destroy() { stopZoom(); el.replaceChildren(); el.removeAttribute('style'); },
   };
 }
