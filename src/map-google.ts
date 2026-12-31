@@ -95,6 +95,6 @@ export async function googleMap(el: HTMLElement, key: string, center: Point, zoo
     },
     // A map Google has refused may have no position yet.
     view: () => ({ center: map.getCenter()?.toJSON() ?? center, zoom: map.getZoom() ?? zoom }),
-    destroy() { stopZoom(); el.replaceChildren(); el.removeAttribute('style'); },
+    destroy() { stopZoom(); cleanup(); el.replaceChildren(); el.removeAttribute('style'); },
   };
 }
