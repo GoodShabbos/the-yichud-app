@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import type { MapView, Point } from './types';
-import { hereMarker, needMarker, reducedMotion } from './markers';
+import type { MapView, Pin, Point } from './types';
+import { areaRadius, hereMarker, pinKey, pinMarker, reducedMotion } from './markers';
 
 export function osmMap(el: HTMLElement, center: Point, zoom: number): MapView {
   const map = L.map(el, { zoomControl: false }).setView(center, zoom);
@@ -11,13 +11,17 @@ export function osmMap(el: HTMLElement, center: Point, zoom: number): MapView {
   const marker = (p: Point, html: HTMLElement, layer: number) =>
     L.marker(p, { icon: L.divIcon({ className: '', iconSize: [0, 0], html }), keyboard: false, interactive: false, zIndexOffset: layer * 10_000 }).addTo(map);
   let me: L.Marker | undefined;
-  const dots = new Map<string, L.Marker>();
+  const pins = new Map<string, L.Layer[]>();
   return {
     setMe(p) { if (me) me.setLatLng(p); else me = marker(p, hereMarker(), 2); },
-    setDots(list) {
-      const ids = new Set(list.map((d) => d.id));
-      for (const [id, m] of dots) if (!ids.has(id)) { m.remove(); dots.delete(id); }
-      for (const d of list) if (!dots.has(d.id)) dots.set(d.id, marker(d, needMarker(d.id), 1));
+    setPins(list: Pin[]) {
+      const keys = new Set(list.map(pinKey));
+      for (const [key, layers] of pins) if (!keys.has(key)) { layers.forEach((l) => l.remove()); pins.delete(key); }
+      for (const p of list) if (!pins.has(pinKey(p))) {
+        const layers: L.Layer[] = [marker(p, pinMarker(p), 1)];
+        if (!p.exact) layers.push(L.circle(p, { radius: areaRadius, className: 'area-circle', interactive: false, color: '#d7191c', weight: 2, fillOpacity: .16 }).addTo(map));
+        pins.set(pinKey(p), layers);
+      }
     },
     goTo(p, z) {
       if (!z || reducedMotion()) { map.setView(p, z ?? map.getZoom()); return; }

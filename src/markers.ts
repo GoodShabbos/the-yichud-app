@@ -1,5 +1,29 @@
-/** Both sit in a zero-size box placed exactly on the map position. */
-export function needMarker(id: string): HTMLElement {
+import type { Pin, Point } from './types';
+
+/** These all sit in a zero-size box placed exactly on the map position. */
+export function pinMarker({ id, exact, shomrim }: Pin): HTMLElement {
+  return exact ? needMarker(id) : areaMarker(id, shomrim);
+}
+/** The circle's size on screen comes from --r, which only the Google map sets. The free map draws its own. */
+function areaMarker(id: string, shomrim: number): HTMLElement {
+  const d = document.createElement('div');
+  d.className = 'area';
+  const b = document.createElement('button');
+  b.dataset.dot = id;
+  b.textContent = shomrim ? `Shomer needed · ${shomrim} accepted` : 'Shomer needed';
+  d.append(document.createElement('i'), b);
+  return d;
+}
+export const pinKey = (p: Pin) => [p.id, p.exact, p.shomrim].join();
+/** Metres. Always covers the true spot, which is at most 283 m from the middle of its square, plus the 60 m shift below. */
+export const areaRadius = 360;
+/** Requests in one square share a middle, so each is moved a little to keep its label tappable. */
+export function spread<T extends Point & { id: string }>(a: T): Point {
+  const angle = (parseInt(a.id.slice(0, 4), 16) / 65536) * 2 * Math.PI, metres = (parseInt(a.id.slice(4, 8), 16) / 65536) * 60;
+  return { lat: a.lat + (metres * Math.sin(angle)) / 111_320, lng: a.lng + (metres * Math.cos(angle)) / (111_320 * Math.max(Math.cos((a.lat * Math.PI) / 180), 0.01)) };
+}
+
+function needMarker(id: string): HTMLElement {
   const b = document.createElement('button');
   b.className = 'dot need';
   b.dataset.dot = id;

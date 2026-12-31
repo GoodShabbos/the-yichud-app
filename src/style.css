@@ -11,10 +11,11 @@ button:focus-visible { outline: 3px solid #1a56c4; outline-offset: 2px; }
 
 /* Sits just above the map credits, which Google and OpenStreetMap require to stay visible. */
 #bar { position: fixed; z-index: 1; left: 0; right: 0; bottom: calc(34px + env(safe-area-inset-bottom)); padding: 0 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: none; }
+#live { flex-wrap: wrap; }
 #row, #live { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; max-width: 480px; }
 #bar button, #status { pointer-events: auto; }
 
-#main, #status, #locate, #share-open, #finding, #sponsor-open {
+#main, #status, #locate, #share-open, #helpers-open, #finding, #sponsor-open {
   background: #ffffff4d;
   -webkit-backdrop-filter: blur(14px) saturate(1.7);
   backdrop-filter: blur(14px) saturate(1.7);
@@ -36,14 +37,14 @@ button:focus-visible { outline: 3px solid #1a56c4; outline-offset: 2px; }
 #main:disabled { cursor: default; }
 #main:disabled::before { opacity: .75; }
 #status { padding: 7px 18px; border-radius: 20px; background: #ffffffd1; font-size: 16px; text-align: center; font-variant-numeric: tabular-nums; }
-#share-open { min-height: 44px; padding: 0 18px; border-radius: 22px; background: #ffffffd1; color: #960f14; font-size: 16px; font-weight: 500; }
+#share-open, #helpers-open { min-height: 44px; padding: 0 18px; border-radius: 22px; background: #ffffffd1; color: #960f14; font-size: 16px; font-weight: 500; }
 
 /* Shown between location being allowed and the map zooming in. */
 #finding { position: fixed; z-index: 1; left: 50%; top: 44%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 12px; padding: 13px 22px 13px 16px; border-radius: 28px; background: #ffffffd9; font-weight: 500; white-space: nowrap; pointer-events: none; }
 #finding i { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #b8121933; border-top-color: #b81219; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 #locate { flex: none; width: 60px; height: 60px; padding: 0; border-radius: 50%; background: #ffffffb8; display: grid; place-items: center; }
-@media (prefers-reduced-transparency: reduce) { #main, #status, #locate, #share-open, #finding, #sponsor-open { background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; } }
+@media (prefers-reduced-transparency: reduce) { #main, #status, #locate, #share-open, #helpers-open, #finding, #sponsor-open { background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; } }
 
 #sponsor-open { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; min-height: 44px; padding: 0 18px; border-radius: 22px; background: #ffffffd1; font-size: 16px; font-weight: 500; }
 .sheet .email { margin: 14px 0 20px; font-size: 20px; font-weight: 500; overflow-wrap: anywhere; }
@@ -76,11 +77,17 @@ button:focus-visible { outline: 3px solid #1a56c4; outline-offset: 2px; }
 #camera-choose { margin-top: 14px; }
 #share-link { margin: 14px 0; padding: 13px 14px; border-radius: 10px; background: #eef0f3; font-weight: 500; overflow-wrap: anywhere; user-select: all; }
 #share-note { margin-bottom: 8px; }
-#share-copy { margin-top: 10px; }
+#share-copy, .notify-on { margin-top: 10px; }
 .sheet .pair { display: grid; grid-template-columns: 1fr 1fr; }
 #details p { overflow-wrap: anywhere; white-space: pre-line; }
-#details button { margin-top: 22px; }
-#details #report-open { margin-top: 4px; }
+#details button { margin-top: 14px; }
+#details #report-open, #details #leave { margin-top: 4px; }
+#details-directions { display: grid; place-items: center; min-height: 52px; margin-top: 18px; border-radius: 10px; background: #eef0f3; font-weight: 500; }
+#notices button { margin-left: 12px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #fff; color: #960f14; font-weight: 500; pointer-events: auto; }
+#helpers-list { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 14px; }
+#helpers-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; }
+#helpers-list span { font-weight: 500; overflow-wrap: anywhere; }
+#helpers-list button { width: auto; min-height: 44px; padding: 0 14px; }
 #report .choices { display: grid; gap: 8px; margin-top: 16px; }
 
 .dot { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 4px #0006; }
@@ -88,6 +95,13 @@ button:focus-visible { outline: 3px solid #1a56c4; outline-offset: 2px; }
 .dot.need::before { content: ''; position: absolute; inset: -17px; border-radius: 50%; } /* finger-sized tap area */
 .dot.need::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; background: #d7191c; z-index: -1; animation: pulse 1.6s ease-out infinite; }
 @keyframes pulse { from { transform: scale(1); opacity: .7; } to { transform: scale(3.2); opacity: 0; } }
+
+/* A general area: the circle shows roughly where, and the label is what people tap. */
+.area { position: absolute; pointer-events: none; }
+.area i { position: absolute; width: calc(var(--r, 0px) * 2); height: calc(var(--r, 0px) * 2); left: calc(var(--r, 0px) * -1); top: calc(var(--r, 0px) * -1); border-radius: 50%; background: #d7191c29; box-shadow: inset 0 0 0 2px #d7191c; animation: glow 1.8s ease-in-out infinite; }
+.area-circle { animation: glow 1.8s ease-in-out infinite; }
+.area button { position: absolute; transform: translate(-50%, -50%); min-height: 44px; padding: 0 18px; border-radius: 22px; border: 2px solid #fff; background: #b81219; color: #fff; font: 500 16px/1.2 'Jost Variable', 'Century Gothic', system-ui, sans-serif; white-space: nowrap; box-shadow: 0 3px 12px #0005; pointer-events: auto; }
+@keyframes glow { 50% { opacity: .4; } }
 
 /* The drop's tip marks the spot. Only this device sees it. */
 .here { position: absolute; }
@@ -98,5 +112,6 @@ button:focus-visible { outline: 3px solid #1a56c4; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .here svg { animation: none; }
   #finding i { animation-duration: 2.4s; }
+  .area i, .area-circle { animation: none; }
   .dot.need::after, .here i { animation: none; transform: scale(2); opacity: .3; }
 }

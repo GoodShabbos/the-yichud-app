@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "deploy": "npm run build && wrangler deploy",
     "build:demo": "tsc --noEmit && vite build --mode demo --outDir dist-demo",
-    "test": "node --test supabase/schema.test.mjs"
+    "test": "node --test supabase/schema.test.mjs worker/push.test.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",

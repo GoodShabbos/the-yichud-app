@@ -1,5 +1,5 @@
-import type { Dot, MapView, Point } from './types';
-import { hereMarker, needMarker, reducedMotion } from './markers';
+import type { MapView, Pin, Point } from './types';
+import { areaRadius, hereMarker, pinKey, pinMarker, reducedMotion } from './markers';
 
 declare global { interface Window { gm_authFailure?: () => void; __mapReady?: () => void } }
 
@@ -79,7 +79,9 @@ export async function googleMap(el: HTMLElement, key: string, center: Point, zoo
     onAdd() { this.getPanes()!.overlayMouseTarget.append(this.div); }
     draw() {
       const at = this.getProjection()?.fromLatLngToDivPixel(new google.maps.LatLng(this.p));
+      const edge = this.getProjection()?.fromLatLngToDivPixel(new google.maps.LatLng(this.p.lat + areaRadius / 111_320, this.p.lng));
       if (at) { this.div.style.left = at.x + 'px'; this.div.style.top = at.y + 'px'; }
+      if (at && edge) this.div.style.setProperty('--r', Math.abs(at.y - edge.y) + 'px');
     }
     onRemove() { this.div.remove(); }
     move(p: Point) { this.p = p; this.draw(); }
@@ -91,13 +93,13 @@ export async function googleMap(el: HTMLElement, key: string, center: Point, zoo
   el.addEventListener('wheel', stopZoom, { passive: true });
 
   let me: Marker | undefined;
-  const dots = new Map<string, Marker>();
+  const pins = new Map<string, Marker>();
   return {
     setMe(p) { if (me) me.move(p); else me = new Marker(p, hereMarker(), 2); },
-    setDots(list: Dot[]) {
-      const ids = new Set(list.map((d) => d.id));
-      for (const [id, m] of dots) if (!ids.has(id)) { m.setMap(null); dots.delete(id); }
-      for (const d of list) if (!dots.has(d.id)) dots.set(d.id, new Marker(d, needMarker(d.id), 1));
+    setPins(list: Pin[]) {
+      const keys = new Set(list.map(pinKey));
+      for (const [key, m] of pins) if (!keys.has(key)) { m.setMap(null); pins.delete(key); }
+      for (const p of list) if (!pins.has(pinKey(p))) pins.set(pinKey(p), new Marker(p, pinMarker(p), 1));
     },
     goTo(p, z) {
       stopZoom();

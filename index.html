@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#ffffff" />
-  <meta name="description" content="See who needs a Shomer near you, or ask for one." />
+  <meta name="description" content="See where a Shomer is needed near you, or ask for one." />
   <title>I need a Shomer</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="/manifest.webmanifest" />
@@ -15,7 +15,7 @@
   <div id="map" aria-label="Map of people who need a Shomer"></div>
   <button id="sponsor-open">Sponsor</button>
   <div id="notices">
-    <p id="demo" hidden>Test mode: dots are only visible in this browser</p>
+    <p id="demo" hidden>Test mode: requests are only visible in this browser</p>
     <p id="offline" role="status" hidden>Can't reach the live map. Trying again…</p>
     <p id="toast" role="status" hidden></p>
   </div>
@@ -23,6 +23,7 @@
   <div id="bar">
     <div id="live" hidden>
       <p id="status"></p>
+      <button id="helpers-open">Shomrim</button>
       <button id="share-open">Share link</button>
     </div>
     <div id="row">
@@ -35,7 +36,7 @@
   <dialog id="sheet" class="sheet" aria-labelledby="where-title">
     <form id="where">
       <h1 id="where-title" tabindex="-1" autofocus>Where are you?</h1>
-      <p>Everyone using this app will see what you enter here. <a href="/privacy.html" target="_blank">Privacy policy</a></p>
+      <p>Only your general area is public. What you enter here goes to anyone who accepts the shmira. <a href="/privacy.html" target="_blank">Privacy policy</a></p>
       <label for="address">Address</label>
       <input id="address" maxlength="200" autocomplete="street-address" enterkeyhint="next" />
       <p class="hint" id="address-hint" role="status"></p>
@@ -55,7 +56,7 @@
     </form>
     <div id="when" hidden>
       <h1 id="when-title" tabindex="-1">When should we remove your position?</h1>
-      <p>Everyone using this app will see your exact location and what you entered.</p>
+      <p>Everyone sees your general area. Anyone who accepts the shmira sees your exact location and what you entered. We don't check who they are.</p>
       <div class="times">
         <button data-minutes="15">15 minutes</button>
         <button data-minutes="30">30 minutes</button>
@@ -80,6 +81,8 @@
   </dialog>
   <dialog id="details" class="sheet" aria-labelledby="details-title">
     <h1 id="details-title" tabindex="-1" autofocus></h1>
+    <p id="details-text"></p>
+    <div id="details-exact" hidden>
     <h2>Address</h2>
     <p id="details-address"></p>
     <h2>How to get in</h2>
@@ -89,7 +92,18 @@
       <p id="details-photo-text"></p>
       <img id="details-image" alt="Photo showing how to get in" hidden />
     </div>
+    <a id="details-directions" target="_blank" rel="noopener">Get directions</a>
+    </div>
+    <form id="accept">
+      <label for="name">Your first name</label>
+      <input id="name" maxlength="40" autocomplete="given-name" enterkeyhint="done" />
+      <p class="hint" id="accept-hint" role="status"></p>
+      <p class="small">The person asking will see your name. By accepting, you agree to the <a href="/rules.html" target="_blank">rules</a>.</p>
+      <button class="primary" id="accept-go">Accept shmira</button>
+    </form>
+    <button class="notify-on" hidden>Notify me when the job is complete</button>
     <button data-close>Close</button>
+    <button class="plain" id="leave" hidden>I can't do this shmira any more</button>
     <button class="plain" id="report-open">Report or hide</button>
   </dialog>
   <dialog id="sponsor" class="sheet" aria-labelledby="sponsor-title">
@@ -100,24 +114,33 @@
   </dialog>
   <dialog id="report" class="sheet" aria-labelledby="report-title">
     <h1 id="report-title" tabindex="-1" autofocus>What's wrong?</h1>
-    <p>You won't see this person's requests again. They won't be told.</p>
+    <p id="report-text"></p>
     <div class="choices">
       <button data-reason="fake">Report as fake or spam</button>
       <button data-reason="offensive">Report as offensive</button>
       <button data-reason="unsafe">Report as unsafe or harassing</button>
-      <button data-reason="">Hide without reporting</button>
+      <button data-reason="" id="report-hide">Hide without reporting</button>
     </div>
     <p id="report-hint" class="hint" role="status"></p>
     <button class="plain" data-close>Cancel</button>
   </dialog>
   <dialog id="share" class="sheet" aria-labelledby="share-title">
-    <h1 id="share-title" tabindex="-1" autofocus>Your position is live</h1>
+    <h1 id="share-title" tabindex="-1" autofocus>Your request is live</h1>
     <p id="share-note" hidden></p>
-    <p>Send this link to people who can help. It opens your request on the map.</p>
+    <p>You can also send this link to people you trust. Anyone who has it can see your exact location, address, notes and photo.</p>
     <p id="share-link"></p>
     <button class="primary" id="share-send">Send link</button>
     <button id="share-copy">Copy link</button>
+    <button class="notify-on" hidden>Notify me when a Shomer accepts</button>
     <button class="plain" data-close>Done</button>
+  </dialog>
+  <dialog id="helpers" class="sheet" aria-labelledby="helpers-title">
+    <h1 id="helpers-title" tabindex="-1" autofocus>Shomrim</h1>
+    <p id="helpers-text"></p>
+    <ul id="helpers-list"></ul>
+    <p class="hint" id="helpers-hint" role="status"></p>
+    <button class="notify-on" hidden>Notify me when a Shomer accepts</button>
+    <button data-close>Close</button>
   </dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>

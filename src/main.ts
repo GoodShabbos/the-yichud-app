@@ -1,4 +1,4 @@
-import type { Backend, Dot, MapView, MyDot, Point } from './types';
+import type { Area, Backend, Dot, Helper, MapView, MyDot, Pin, Point, Shmira } from './types';
 import { addressAt } from './address';
 import { photoSrc, shrinkPhoto } from './photo';
 // Keep startup modules in the entry bundle: a missing lazy chunk can receive the Worker SPA's HTML fallback instead of JavaScript.
@@ -6,6 +6,8 @@ import { googleMap } from './map-google';
 import { osmMap } from './map-osm';
 import { supabaseBackend } from './backend-supabase';
 import { demoBackend } from './backend-demo';
+import { areaRadius, spread } from './markers';
+import { canAskPush, renewPush, turnOnPush } from './push';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const mainBtn = $<HTMLButtonElement>('main'), sheet = $<HTMLDialogElement>('sheet'), statusEl = $('status'), toastEl = $('toast');
@@ -14,16 +16,27 @@ const { VITE_GOOGLE_MAPS_KEYS, VITE_GOOGLE_MAPS_KEY, VITE_SUPABASE_URL: dbUrl, V
 const mapsKeys = [...new Set([...(VITE_GOOGLE_MAPS_KEYS ?? '').split(/[\s,]+/), VITE_GOOGLE_MAPS_KEY ?? ''].map((key) => key.trim()).filter(Boolean))];
 
 let map: MapView | undefined;
-let dots: Dot[] = [];
+let areas: Area[] = [];
+let areasLoaded = false;
 let mine: MyDot | null = null;
+let helpers: Helper[] = []; // who accepted my request
+let shmiras: Shmira[] = []; // requests I accepted
+let linked: (Dot & { code: string }) | undefined; // opened from someone's link
 let me: Point | undefined;
 let busy = false;
 
 // ---------- messages ----------
 let toastTimer = 0;
+let keepUntil = 0; // a finished job is announced in full before anything about location
 let locationToast = false; // the message showing is about a location problem
-function toast(text: string, seconds = 6) {
+function toast(text: string, seconds = 6, view?: () => void) {
   toastEl.textContent = text;
+  if (view) {
+    const b = document.createElement('button');
+    b.textContent = 'View';
+    b.onclick = () => { toastEl.hidden = true; view(); };
+    toastEl.append(b);
+  }
   locationToast = false;
   toastEl.hidden = false;
   clearTimeout(toastTimer);
@@ -101,6 +114,7 @@ function gotPosition(p: GeolocationPosition) {
   me = { lat: coords.latitude, lng: coords.longitude };
   localStorage.setItem('last-place', JSON.stringify(me));
   map?.setMe(me);
+  nearby();
   if (first && locationToast) toastEl.hidden = true;
   // The first fix is often rough, so zoom again when a clearly better one arrives.
   if (!shared && !focus && (first || (follow && coords.accuracy < accuracy * 0.7))) {
@@ -120,6 +134,7 @@ function showFinding() {
 function locationProblem(e: unknown) {
   searching = false;
   showFinding();
+  if (Date.now() < keepUntil) return void setTimeout(() => { if (!me) locationProblem(e); }, keepUntil - Date.now());
   const denied = (e as GeolocationPositionError)?.code === 1;
   toast(denied ? 'Location is turned off for this app. Allow it in your browser or phone settings, then try again.'
                : "We couldn't find your location. Check that location is on, then try again.");
@@ -139,59 +154,237 @@ details.onclose = () => (openDot = '');
 // Listens early because the maps stop taps on dots from travelling further.
 document.addEventListener('click', (e) => {
   const id = (e.target as Element).closest?.<HTMLElement>('[data-dot]')?.dataset.dot;
-  const dot = id && (mine?.id === id ? mine : dots.find((d) => d.id === id));
-  if (dot && !busy) openDetails(dot);
+  if (id && !busy) openDetails(id);
 }, true);
 
-function openDetails(dot: Dot) {
-  $('details-title').textContent = dot.id === mine?.id ? 'Your request' : 'Someone needs a Shomer';
-  $('report-open').hidden = dot.id === mine?.id;
+const exactOf = (id: string): Dot | undefined =>
+  (mine?.id === id ? mine : shmiras.find((s) => s.id === id)?.dot ?? (linked?.id === id ? linked : undefined));
+const nameInput = $<HTMLInputElement>('name'), acceptHint = $('accept-hint'), acceptBtn = $<HTMLButtonElement>('accept-go'), leaveBtn = $<HTMLButtonElement>('leave');
+nameInput.value = localStorage.getItem('name') ?? '';
+
+let photoFor = ''; // the photo already showing, so live changes don't reload it
+function openDetails(id: string) {
+  openDot = id;
+  acceptHint.textContent = '';
+  photoFor = '';
+  renderDetails();
+  showNotifyButtons();
+  if (!details.open) details.showModal();
+}
+function renderDetails() {
+  const id = openDot, dot = exactOf(id), shmira = shmiras.find((s) => s.id === id), own = mine?.id === id;
+  const count = areas.find((a) => a.id === id)?.shomrim ?? 0;
+  $('details-title').textContent = own ? 'Your request' : shmira?.dot ? "You're the Shomer" : 'Someone needs a Shomer';
+  $('details-text').textContent = own ? 'Everyone sees your general area. Shomrim who accept see these details.'
+    : shmira?.removed ? 'The person asking has removed you from this shmira.'
+    : shmira ? 'Please go to the address below. The app will tell you when the job is complete.'
+    : (dot ? '' : 'They are somewhere in this area. Accept the shmira to see exactly where. ')
+      + (count ? `${count === 1 ? '1 Shomer has' : count + ' Shomrim have'} already accepted, and you can still join.` : 'Nobody has accepted yet.');
+  $('accept').hidden = own || !!shmira;
+  leaveBtn.hidden = !shmira?.dot;
+  $('report-open').hidden = own;
+  $('details-exact').hidden = !dot;
+  if (!dot) { photoFor = ''; return; }
   $('details-address').textContent = dot.address || 'No address given';
   $('details-notes').textContent = dot.notes || 'No notes given';
-  const image = $<HTMLImageElement>('details-image'), text = $('details-photo-text');
+  const go = $<HTMLAnchorElement>('details-directions');
+  go.hidden = own;
+  go.href = `https://www.google.com/maps/dir/?api=1&destination=${dot.lat},${dot.lng}`;
   $('details-photo').hidden = !dot.hasPhoto;
+  if (photoFor === id) return;
+  photoFor = id;
+  const image = $<HTMLImageElement>('details-image'), text = $('details-photo-text');
   image.hidden = true;
   image.removeAttribute('src');
   text.textContent = 'Loading photo…';
   if (dot.hasPhoto) {
-    backend!.photo(dot.id).catch(() => null).then((photo) => {
-      if (openDot !== dot.id) return;
+    backend!.photo(id, linked?.id === id ? linked.code : undefined).catch(() => null).then((photo) => {
+      if (openDot !== id || photoFor !== id) return;
       text.textContent = photo ? '' : "The photo didn't load. Close this and tap the dot to try again.";
       if (photo) { image.src = photoSrc(photo); image.hidden = false; }
     });
   }
-  openDot = dot.id;
-  if (!details.open) details.showModal();
 }
+
+// ---------- accepting a shmira ----------
+$('accept').onsubmit = async (e) => {
+  e.preventDefault();
+  const id = openDot, name = nameInput.value.trim();
+  if (!name) { acceptHint.textContent = 'Please enter your first name.'; nameInput.focus(); return; }
+  localStorage.setItem('name', name);
+  acceptBtn.disabled = true;
+  acceptHint.textContent = 'Accepting…';
+  try {
+    await backend!.accept(id, name);
+    acceptHint.textContent = '';
+    await refreshPeople();
+    const dot = exactOf(id);
+    if (dot) { focus = { lat: dot.lat, lng: dot.lng }; map?.goTo(focus, 17); }
+  } catch (err) {
+    acceptHint.textContent = /too many/.test(String(err)) ? "You've accepted too many in the last hour. Please try again later."
+      : /not available/.test(String(err)) ? 'This request is no longer available to you.'
+      : /banned/.test(String(err)) ? "This device can't accept because it broke the rules."
+      : "That didn't work. Check your connection and try again.";
+  }
+  acceptBtn.disabled = false;
+};
+leaveBtn.onclick = async () => {
+  const id = openDot;
+  leaveBtn.disabled = true;
+  try {
+    await backend!.leave(id);
+    shmiras = shmiras.filter((s) => s.id !== id);
+    remember();
+    details.close();
+    toast("You've left this shmira.");
+    draw();
+  } catch { toast("That didn't work. Check your connection and try again."); details.close(); }
+  leaveBtn.disabled = false;
+};
+// Kept so that a job which finishes while the app is closed is still announced next time.
+const store = 'shmiras' + (new URLSearchParams(location.search).get('user') ?? ''); // test mode can act as several people
+const remember = () => localStorage.setItem(store, JSON.stringify(shmiras.filter((s) => s.dot).map((s) => s.id)));
+const remembered = () => JSON.parse(localStorage.getItem(store) ?? '[]') as string[];
+
+// ---------- the people involved in my request, and the requests I accepted ----------
+let peopleCheck = 0;
+async function refreshPeople() {
+  const check = ++peopleCheck, forDot = mine?.id;
+  try {
+    const [h, s] = await Promise.all([forDot ? backend!.helpers() : [], backend!.shmiras()]);
+    if (check !== peopleCheck || mine?.id !== forDot) return; // a newer check is on its way
+    const arrived = h.filter((x) => !helpers.some((y) => y.id === x.id));
+    const lost = s.some((x) => x.removed && shmiras.some((y) => y.id === x.id && y.dot));
+    // Anything accepted earlier that no longer exists has finished.
+    const finished = remembered().some((id) => !s.some((x) => x.id === id));
+    helpers = h;
+    shmiras = s;
+    remember();
+    draw();
+    renderHelpers();
+    if (finished) jobDone();
+    else if (lost) toast('The person asking has removed you from the shmira.', 10);
+    else if (arrived.length) toast(`${arrived.map((x) => x.name).join(', ')} accepted your shmira.`, 12, openHelpers);
+  } catch { signature = ''; /* the next update tries again */ }
+}
+const jobDone = () => { details.close(); keepUntil = Date.now() + 8000; toast('The shmira is complete. Thank you for helping.', 15); };
+let signature = '';
+function peopleChanged() {
+  const now = areas.filter((a) => a.id === mine?.id || shmiras.some((s) => s.id === a.id)).map((a) => a.id + a.rev).sort().join();
+  if (now === signature) return;
+  signature = now;
+  void refreshPeople();
+}
+
+const helpersBox = $<HTMLDialogElement>('helpers');
+function openHelpers() {
+  if (!mine) return;
+  $('helpers-hint').textContent = '';
+  renderHelpers();
+  showNotifyButtons();
+  if (!helpersBox.open) helpersBox.showModal();
+}
+$('helpers-open').onclick = openHelpers;
+function renderHelpers() {
+  $('helpers-text').textContent = helpers.length
+    ? "They can see your exact location and details. We don't check who people are, so ask their name before you let them in."
+    : 'Nobody has accepted yet. Your area stays on the map until the job is complete.';
+  $('helpers-list').replaceChildren(...helpers.map((h) => {
+    const li = document.createElement('li'), name = document.createElement('span');
+    const remove = document.createElement('button'), flag = document.createElement('button');
+    name.textContent = h.name;
+    remove.textContent = 'Remove';
+    remove.ariaLabel = `Remove ${h.name}`;
+    remove.onclick = async () => {
+      remove.disabled = true;
+      try {
+        await backend!.removeHelper(h.id, null);
+        $('helpers-hint').textContent = `${h.name} was removed. They may already have seen your details.`;
+        await refreshPeople();
+      } catch { remove.disabled = false; $('helpers-hint').textContent = "That didn't work. Check your connection and try again."; }
+    };
+    flag.textContent = 'Report';
+    flag.ariaLabel = `Report ${h.name}`;
+    flag.className = 'plain';
+    flag.onclick = () => { helpersBox.close(); openReport(h.id, true); };
+    li.append(name, remove, flag);
+    return li;
+  }));
+}
+
+// ---------- requests near me ----------
+const alerted = new Set<string>();
+function nearby() {
+  if (!me || !areasLoaded || busy || shared || document.querySelector('dialog[open]')) return;
+  for (const a of areas) {
+    if (a.id === mine?.id || shmiras.some((s) => s.id === a.id)) continue;
+    const metres = Math.hypot((a.lat - me.lat) * 111_320, (a.lng - me.lng) * 111_320 * Math.cos((me.lat * Math.PI) / 180));
+    const inside = metres <= areaRadius;
+    if (metres > 1500 || alerted.has(a.id + inside) || (!inside && alerted.has(a.id + true))) continue;
+    alerted.add(a.id + inside);
+    return toast(inside ? 'Someone in this area needs a Shomer.' : 'Someone nearby needs a Shomer.', 15, () => {
+      if (!areas.some((x) => x.id === a.id)) return;
+      follow = false;
+      map?.goTo(spread(a), 15);
+      openDetails(a.id);
+    });
+  }
+}
+
+// ---------- notifications ----------
+const notifyButtons = document.querySelectorAll<HTMLButtonElement>('.notify-on');
+function showNotifyButtons() {
+  notifyButtons.forEach((b) => (b.hidden = !canAskPush(backend) || (b.closest('dialog') === details && !shmiras.some((s) => s.id === openDot && s.dot))));
+}
+notifyButtons.forEach((b) => (b.onclick = async () => {
+  b.disabled = true;
+  const label = b.textContent;
+  b.textContent = 'Turning on…';
+  const ok = await turnOnPush(backend!).catch(() => false);
+  b.textContent = ok ? 'Notifications are on' : "Notifications couldn't be turned on";
+  setTimeout(() => { b.disabled = false; b.textContent = label; showNotifyButtons(); }, 2500);
+}));
 
 $('sponsor-open').onclick = () => $<HTMLDialogElement>('sponsor').showModal();
 
 // ---------- report or hide ----------
 const report = $<HTMLDialogElement>('report'), reasons = report.querySelectorAll<HTMLButtonElement>('[data-reason]');
-let reporting = '';
-$('report-open').onclick = () => {
-  reporting = openDot;
-  details.close();
+let reporting = { id: '', helper: false };
+function openReport(id: string, helper: boolean) {
+  reporting = { id, helper };
+  $('report-text').textContent = helper ? "They'll be removed, and can't accept your requests again. They won't be told you reported them."
+    : "You won't see this person's requests again. They won't be told.";
+  $('report-hide').hidden = helper;
   $('report-hint').textContent = '';
   report.showModal();
-};
+}
+$('report-open').onclick = () => { const id = openDot; details.close(); openReport(id, false); };
 reasons.forEach((b) => (b.onclick = async () => {
-  const id = reporting, reason = b.dataset.reason || null;
+  const { id, helper } = reporting, reason = b.dataset.reason || null;
   reasons.forEach((r) => (r.disabled = true));
   $('report-hint').textContent = 'Sending…';
   try {
+    if (helper) {
+      await backend!.removeHelper(id, reason);
+      report.close();
+      await refreshPeople();
+      toast('Thank you. Your report was sent, and they were removed.');
+    } else {
     await backend!.block(id, reason);
-    dots = dots.filter((d) => d.id !== id);
+    areas = areas.filter((d) => d.id !== id);
+    shmiras = shmiras.filter((d) => d.id !== id);
+    remember();
     report.close();
     draw();
     toast(reason ? "Thank you. Your report was sent, and you won't see this person's requests again." : "You won't see this person's requests again.");
+    }
   } catch { $('report-hint').textContent = "That didn't work. Check your connection and try again."; }
   reasons.forEach((r) => (r.disabled = false));
 }));
 
 // ---------- the link to a request ----------
 const share = $<HTMLDialogElement>('share'), copyBtn = $('share-copy'), sendBtn = $('share-send');
-const linkTo = (dot: Dot) => `${location.origin}/s/${dot.code}`;
+const linkTo = (dot: MyDot) => `${location.origin}/s/${dot.code}`;
 function openShare(note = '') {
   if (!mine) return;
   $('share-link').textContent = linkTo(mine).replace(/^https?:\/\//, '');
@@ -210,13 +403,18 @@ copyBtn.onclick = async () => {
 };
 $('share-open').onclick = () => openShare();
 
-function openShared() {
-  const dot = [mine, ...dots].find((d) => d?.code === shared);
+async function openShared() {
+  const code = shared!;
+  let dot: Dot | null;
+  try { dot = await backend!.openLink(code); }
+  catch { shared = undefined; showFinding(); return toast("The link didn't open. Check your connection and try again.", 15); }
   shared = undefined;
   if (dot) {
+    if (dot.id !== mine?.id) linked = { ...dot, code };
     focus = { lat: dot.lat, lng: dot.lng };
     map?.goTo(focus, 17);
-    openDetails(dot);
+    draw();
+    openDetails(dot.id);
   } else {
     toast('This request has ended. It was removed or its time ran out.', 15);
     if (me) map?.goTo(me, closeUp());
@@ -224,29 +422,50 @@ function openShared() {
   showFinding();
 }
 
-// ---------- dots and button ----------
+// ---------- pins and button ----------
 function draw() {
   const now = Date.now();
-  const list = dots.filter((d) => d.endsAt > now);
-  if (mine && !list.some((d) => d.id === mine!.id)) list.push(mine);
-  map?.setDots(list);
-  if (openDot && !list.some((d) => d.id === openDot)) { details.close(); toast('This request has been removed.'); }
+  const live = areas.filter((a) => a.endsAt > now);
+  const pins: Pin[] = live.map((a) => {
+    const dot = exactOf(a.id);
+    return dot ? { id: a.id, lat: dot.lat, lng: dot.lng, exact: true, shomrim: 0 } : { id: a.id, ...spread(a), exact: false, shomrim: a.shomrim };
+  });
+  if (mine && !pins.some((p) => p.id === mine!.id)) pins.push({ id: mine.id, lat: mine.lat, lng: mine.lng, exact: true, shomrim: 0 });
+  map?.setPins(pins);
+  if (!areasLoaded) return;
+  if (shmiras.some((s) => !live.some((a) => a.id === s.id))) {
+    const done = shmiras.some((s) => s.dot && !live.some((a) => a.id === s.id));
+    shmiras = shmiras.filter((s) => live.some((a) => a.id === s.id));
+    remember();
+    if (done) return jobDone();
+  }
+  if (openDot && !pins.some((p) => p.id === openDot)) { details.close(); toast('This request has ended.'); }
+  else if (openDot) renderDetails();
 }
 function clock(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), pad = (n: number) => String(n).padStart(2, '0');
   return (h ? h + ':' + pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + pad(s % 60);
 }
 function render() {
-  mainBtn.textContent = busy ? (mine ? 'Removing…' : 'Adding…') : mine ? 'Remove my position' : 'I need a Shomer';
+  mainBtn.textContent = busy ? (mine ? 'Finishing…' : 'Adding…') : mine ? 'Job complete' : 'I need a Shomer';
   mainBtn.classList.toggle('active', !!mine);
   mainBtn.disabled = busy || !backend;
   $('live').hidden = !mine;
-  if (mine) statusEl.textContent = mine.untilRemoved ? 'Visible to everyone' : `Visible to everyone · ${clock(mine.endsAt - Date.now())}`;
+  $('helpers-open').textContent = helpers.length ? `Shomrim (${helpers.length})` : 'Shomrim';
+  if (mine) statusEl.textContent = mine.untilRemoved ? 'Your area is live' : `Your area is live · ${clock(mine.endsAt - Date.now())}`;
+}
+function endMine() {
+  areas = areas.filter((a) => a.id !== mine?.id);
+  mine = null;
+  helpers = [];
+  share.close();
+  helpersBox.close();
 }
 function tick() {
-  if (mine && mine.endsAt <= Date.now() && !busy) { mine = null; share.close(); toast('Your position has been removed.'); }
+  if (mine && mine.endsAt <= Date.now() && !busy) { endMine(); toast('Your time ran out, so your request has ended.'); }
   render();
   draw();
+  nearby();
 }
 
 let backend: Backend | undefined;
@@ -262,10 +481,10 @@ mainBtn.onclick = async () => {
   busy = true; render();
   try {
     await backend.remove();
-    dots = dots.filter((d) => d.id !== mine?.id);
-    mine = null;
-    toast('Your position has been removed.');
-  } catch { toast("Your position wasn't removed. Check your connection and try again."); }
+    const told = helpers.length > 0;
+    endMine();
+    toast(told ? 'Job complete. Your request has ended and your Shomrim are being told.' : 'Your request has ended.');
+  } catch { toast("Your request hasn't ended yet. Check your connection and try again."); }
   busy = false; tick();
 };
 
@@ -398,12 +617,12 @@ async function request(minutes: number | null) {
     focus = undefined;
     map?.goTo(mine, closeUp());
     const m = Math.round(pos.coords.accuracy);
-    openShare(m > 100 ? `Your device only knows where you are to within ${m > 1000 ? Math.round(m / 1000) + ' km' : m + ' m'}, so the dot may be slightly off.` : '');
+    openShare(m > 100 ? `Your device only knows where you are to within ${m > 1000 ? Math.round(m / 1000) + ' km' : m + ' m'}, so the spot your Shomer sees may be slightly off.` : '');
   } catch (e) {
     // On a weak signal it can arrive even though the reply didn't.
     mine = await backend!.mine().catch(() => null);
     if (mine) openShare();
-    else toast(/banned/.test(String(e)) ? "This device can't post because it broke the rules." : /too many/.test(String(e)) ? 'Too many requests in the last hour. Please try again later.' : "Your position wasn't added. Check your connection and try again.");
+    else toast(/banned/.test(String(e)) ? "This device can't post because it broke the rules." : /too many/.test(String(e)) ? 'Too many requests in the last hour. Please try again later.' : "Your request wasn't added. Check your connection and try again.");
   }
   busy = false; tick();
 }
@@ -421,7 +640,7 @@ async function startBackend() {
   else { backend = demoBackend(); $('demo').hidden = false; }
   render();
   const loaded = new Promise<void>((done) =>
-    backend!.subscribe((d) => { dots = d; draw(); done(); }, (ok) => ($('offline').hidden = ok)));
+    backend!.subscribe((a) => { areas = a; areasLoaded = true; draw(); peopleChanged(); nearby(); done(); }, (ok) => ($('offline').hidden = ok)));
 
   const restore = async () => {
     if (busy) return;
@@ -430,9 +649,11 @@ async function startBackend() {
     if (found === undefined || busy || mine !== had) return;
     mine = found;
     tick();
-    if (mine && !had && !shared) toast('Your red dot is still showing. Remove it if you no longer need a Shomer.');
+    void refreshPeople();
+    if (mine && !had && !shared) toast('Your request is still live. Tap Job complete if you no longer need a Shomer.');
   };
   await restore();
+  renewPush(backend);
   if (shared) void loaded.then(openShared);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void restore(); });
 }
